@@ -1,6 +1,6 @@
 mod protocol;
 
-use crate::grpc;
+use crate::{grpc, rest};
 
 // Both transports share the response fields used by the CLI.
 pub use crate::grpc::proto::{InfoResponse, VersionResponse};
@@ -21,14 +21,14 @@ impl<'a> Client<'a> {
     pub async fn version(&self) -> Result<VersionResponse, String> {
         match self.protocol {
             Protocol::Grpc => grpc::version(self.host).await,
-            Protocol::Rest => Err(REST_UNSUPPORTED.into()),
+            Protocol::Rest => rest::version(self.host).await,
         }
     }
 
     pub async fn info(&self) -> Result<InfoResponse, String> {
         match self.protocol {
             Protocol::Grpc => grpc::info(self.host).await,
-            Protocol::Rest => Err(REST_UNSUPPORTED.into()),
+            Protocol::Rest => rest::info(self.host).await,
         }
     }
 }

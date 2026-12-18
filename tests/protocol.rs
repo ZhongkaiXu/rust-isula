@@ -94,8 +94,6 @@ fn unsupported_rest_commands_never_contact_the_daemon() {
     let listener = UnixListener::bind(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
     for (protocol, args) in [
-        ("grpc", &["version", "--protocol", "rest"][..]),
-        ("rest", &["info"][..]),
         ("rest", &["rm", "example"][..]),
         ("grpc", &["network", "ls", "--protocol=rest"][..]),
         ("grpc", &["volume", "prune", "--protocol", "rest"][..]),
