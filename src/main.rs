@@ -3,8 +3,8 @@ use std::process;
 
 use risula::cli::{self, Action};
 use risula::{
+    client::{Client, InfoResponse, Protocol, REST_UNSUPPORTED},
     commands::{containers, images, networks, volumes},
-    grpc,
 };
 
 // The CLI waits for RPCs; it does not need one worker thread per CPU.
@@ -12,10 +12,40 @@ use risula::{
 async fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let env_host = env::var("ISULAD_HOST").ok();
+    let env_protocol =
+        env::var_os("RISULA_PROTOCOL").map(|value| value.to_string_lossy().into_owned());
 
-    match cli::parse(&args, env_host.as_deref()) {
+    match cli::parse_with_env(&args, env_host.as_deref(), env_protocol.as_deref()) {
         Ok(Action::Help(topic)) => cli::print_help(topic),
         Ok(Action::Version) => println!("Version {}", env!("CARGO_PKG_VERSION")),
+        Ok(Action::Invoke(command)) if command.name == "version" => {
+            match Client::new(&command.host, command.protocol).version().await {
+                Ok(server) => {
+                    println!("Client:\n  Version:\t{}", env!("CARGO_PKG_VERSION"));
+                    println!("\nServer:\n  Version:\t{}", server.version);
+                    println!("  Git commit:\t{}", server.git_commit);
+                    println!("  Built:\t{}", server.build_time);
+                }
+                Err(error) => {
+                    eprintln!("risula version: {error}");
+                    process::exit(1);
+                }
+            }
+        }
+        Ok(Action::Invoke(command)) if command.name == "info" => {
+            match Client::new(&command.host, command.protocol).info().await {
+                Ok(info) => print_info(&info),
+                Err(error) => {
+                    eprintln!("risula info: {error}");
+                    process::exit(1);
+                }
+            }
+        }
+        // Commands below still call gRPC directly. Never silently switch transports.
+        Ok(Action::Invoke(command)) if command.protocol == Protocol::Rest => {
+            eprintln!("risula {}: {REST_UNSUPPORTED}", command.name);
+            process::exit(1);
+        }
         Ok(Action::Invoke(command)) if command.name == "volume rm" => {
             if !volumes::remove::run(&command).await {
                 process::exit(1);
@@ -55,29 +85,6 @@ async fn main() {
             if let Err(error) = volumes::list::run(&command).await {
                 eprintln!("risula volume ls: {error}");
                 process::exit(1);
-            }
-        }
-        Ok(Action::Invoke(command)) if command.name == "version" => {
-            match grpc::version(&command.host).await {
-                Ok(server) => {
-                    println!("Client:\n  Version:\t{}", env!("CARGO_PKG_VERSION"));
-                    println!("\nServer:\n  Version:\t{}", server.version);
-                    println!("  Git commit:\t{}", server.git_commit);
-                    println!("  Built:\t{}", server.build_time);
-                }
-                Err(error) => {
-                    eprintln!("risula version: {error}");
-                    process::exit(1);
-                }
-            }
-        }
-        Ok(Action::Invoke(command)) if command.name == "info" => {
-            match grpc::info(&command.host).await {
-                Ok(info) => print_info(&info),
-                Err(error) => {
-                    eprintln!("risula info: {error}");
-                    process::exit(1);
-                }
             }
         }
         Ok(Action::Invoke(command)) if command.name == "port" => {
@@ -307,7 +314,7 @@ fn print_if_present(label: &str, value: &str) {
     }
 }
 
-fn print_info(info: &grpc::proto::InfoResponse) {
+fn print_info(info: &InfoResponse) {
     println!("Containers: {}", info.containers_num);
     println!(" Running: {}", info.c_running);
     println!(" Paused: {}", info.c_paused);

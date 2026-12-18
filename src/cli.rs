@@ -1,5 +1,7 @@
 mod create;
 
+use crate::client::Protocol;
+
 pub const DEFAULT_HOST: &str = "unix:///var/run/isulad.sock";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -12,6 +14,7 @@ pub struct ParsedOption {
 pub struct Invocation {
     pub name: &'static str,
     pub host: String,
+    pub protocol: Protocol,
     pub options: Vec<ParsedOption>,
     pub args: Vec<String>,
 }
@@ -278,6 +281,11 @@ const fn value(long: &'static str, short: Option<char>, description: &'static st
 const COMMON_OPTIONS: &[OptionSpec] = &[
     flag("debug", Some('D'), "Enable debug mode"),
     value("host", Some('H'), "Daemon socket to connect to"),
+    value(
+        "protocol",
+        None,
+        "Daemon protocol: grpc or rest (RISULA_PROTOCOL, default grpc)",
+    ),
 ];
 
 const LOAD_OPTIONS: &[OptionSpec] = &[
@@ -730,7 +738,15 @@ fn check_args(command: &str, options: &[ParsedOption], args: &[String]) -> Resul
 }
 
 pub fn parse(args: &[String], env_host: Option<&str>) -> Result<Action, CliError> {
-    parse_inner(args, env_host).map_err(|mut error| {
+    parse_with_env(args, env_host, None)
+}
+
+pub fn parse_with_env(
+    args: &[String],
+    env_host: Option<&str>,
+    env_protocol: Option<&str>,
+) -> Result<Action, CliError> {
+    parse_inner(args, env_host, env_protocol).map_err(|mut error| {
         if args.first().is_some_and(|s| s == "volume")
             && args
                 .get(1)
@@ -743,7 +759,11 @@ pub fn parse(args: &[String], env_host: Option<&str>) -> Result<Action, CliError
     })
 }
 
-fn parse_inner(args: &[String], env_host: Option<&str>) -> Result<Action, CliError> {
+fn parse_inner(
+    args: &[String],
+    env_host: Option<&str>,
+    env_protocol: Option<&str>,
+) -> Result<Action, CliError> {
     if args.is_empty() || args[0] == "--help" {
         return Ok(Action::Help(HelpTopic::Root));
     }
@@ -771,6 +791,7 @@ fn parse_inner(args: &[String], env_host: Option<&str>) -> Result<Action, CliErr
         .filter(|value| !value.is_empty())
         .unwrap_or(DEFAULT_HOST)
         .to_string();
+    let mut protocol = None;
     let mut options = Vec::new();
     let mut positionals = Vec::new();
     let mut index = option_start;
@@ -808,7 +829,11 @@ fn parse_inner(args: &[String], env_host: Option<&str>) -> Result<Action, CliErr
             } else {
                 None
             };
-            save_option(&mut host, &mut options, spec, value);
+            if spec.long == "protocol" {
+                protocol = value;
+            } else {
+                save_option(&mut host, &mut options, spec, value);
+            }
         } else {
             let mut letters = token[1..].chars();
             while let Some(letter) = letters.next() {
@@ -890,6 +915,12 @@ fn parse_inner(args: &[String], env_host: Option<&str>) -> Result<Action, CliErr
         }
     }
 
+    let protocol = protocol
+        .as_deref()
+        .or(env_protocol.filter(|value| !value.is_empty()))
+        .map(str::parse)
+        .transpose()?
+        .unwrap_or_default();
     check_host(&host).map_err(|message| {
         if command.name == "kill" {
             CliError::command(message)
@@ -923,6 +954,7 @@ fn parse_inner(args: &[String], env_host: Option<&str>) -> Result<Action, CliErr
     Ok(Action::Invoke(Invocation {
         name: command.name,
         host,
+        protocol,
         options,
         args: positionals,
     }))
@@ -940,7 +972,7 @@ pub fn print_help(topic: HelpTopic) {
             {
                 println!("    {:<10} {}", command.name, command.description);
             }
-            println!("\nCOMMON OPTIONS:\n    --help      Print usage\n    -H, --host  Daemon socket\n    --version   Print version");
+            println!("\nCOMMON OPTIONS:\n    --help      Print usage\n    -H, --host  Daemon socket\n    --protocol  grpc or rest (RISULA_PROTOCOL, default grpc)\n    --version   Print version");
         }
         HelpTopic::Group(group) => {
             println!("USAGE:\n    risula {group} <command> [args...]\n");
