@@ -3,10 +3,7 @@ use std::io::{self, Write as _};
 use std::time::Duration;
 
 use crate::cli::{parse_bool, CliError, Invocation};
-use crate::grpc::{
-    self,
-    proto::{ContainerInfo, StatsRequest},
-};
+use crate::client::{Client, ContainerInfo, StatsRequest};
 
 fn size(bytes: u64) -> String {
     if bytes > 1024 * 1024 * 1024 {
@@ -152,11 +149,10 @@ pub async fn run(command: &Invocation) -> Result<(), CliError> {
             _ => {}
         }
     }
+    let client = Client::new(&command.host, command.protocol);
     let mut previous = None;
     loop {
-        let current = grpc::stats(&command.host, request.clone())
-            .await
-            .map_err(failed)?;
+        let current = client.stats(&request).await.map_err(failed)?;
         let text = if raw {
             Some(original(&current))
         } else {

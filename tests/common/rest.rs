@@ -37,24 +37,47 @@ async fn read_request(stream: &mut UnixStream, path: &str) -> Value {
     serde_json::from_slice(&body).unwrap()
 }
 
-pub fn serve(path: &'static str, status: &str, body: &str) -> (String, JoinHandle<Value>) {
+fn listen() -> (String, tempfile::TempDir, UnixListener) {
     let directory = tempfile::tempdir().unwrap();
     let socket = directory.path().join("isulad.sock");
     let listener = UnixListener::bind(&socket).unwrap();
-    let reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    );
+    (format!("unix://{}", socket.display()), directory, listener)
+}
+
+async fn respond(listener: &UnixListener, path: &str, status: &str, body: &str) -> Value {
+    timeout(Duration::from_secs(5), async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let request = read_request(&mut stream, path).await;
+        let reply = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(reply.as_bytes()).await.unwrap();
+        request
+    })
+    .await
+    .expect("REST request timed out")
+}
+
+pub fn serve(path: &'static str, status: &str, body: &str) -> (String, JoinHandle<Value>) {
+    let (host, directory, listener) = listen();
+    let (status, body) = (status.to_owned(), body.to_owned());
     let task = tokio::spawn(async move {
         let _directory = directory;
-        timeout(Duration::from_secs(5), async {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let request = read_request(&mut stream, path).await;
-            stream.write_all(reply.as_bytes()).await.unwrap();
-            request
-        })
-        .await
-        .expect("REST request timed out")
+        respond(&listener, path, &status, &body).await
     });
-    (format!("unix://{}", socket.display()), task)
+    (host, task)
+}
+
+pub fn sequence(replies: Vec<(&'static str, Value)>) -> (String, JoinHandle<Vec<Value>>) {
+    let (host, directory, listener) = listen();
+    let task = tokio::spawn(async move {
+        let _directory = directory;
+        let mut requests = Vec::new();
+        for (path, body) in replies {
+            requests.push(respond(&listener, path, "200 OK", &body.to_string()).await);
+        }
+        requests
+    });
+    (host, task)
 }

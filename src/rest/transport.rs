@@ -46,6 +46,17 @@ impl<'a> Transport<'a> {
         path: &str,
         body: &T,
     ) -> Result<R, String> {
+        self.request(path, body)
+            .await?
+            .decode()
+            .map_err(|error| format!("REST POST {path}: {error}"))
+    }
+
+    pub(super) async fn request<T: Serialize + ?Sized>(
+        &self,
+        path: &str,
+        body: &T,
+    ) -> Result<response::Reply, String> {
         let request = json_request(path, body)?;
         let stream = timeout(DEFAULT_TIMEOUT, UnixStream::connect(self.socket))
             .await
@@ -88,10 +99,10 @@ fn json_request<T: Serialize + ?Sized>(
         .map_err(|error| format!("invalid REST request: {error}"))
 }
 
-async fn send<R: DeserializeOwned>(
+async fn send(
     stream: UnixStream,
     request: Request<Full<Bytes>>,
-) -> Result<R, String> {
+) -> Result<response::Reply, String> {
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|error| format!("HTTP handshake failed: {error}"))?;
@@ -100,7 +111,7 @@ async fn send<R: DeserializeOwned>(
             .send_request(request)
             .await
             .map_err(|error| format!("HTTP request failed: {error}"))?;
-        response::decode(reply).await
+        response::read(reply).await
     };
 
     // Drive Hyper in the caller's task so cancellation drops the socket too.

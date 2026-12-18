@@ -1,5 +1,5 @@
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use hyper::body::Incoming;
+use hyper::body::{Bytes, Incoming};
 use hyper::{Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 
@@ -14,7 +14,31 @@ struct ServerStatus {
     errmsg: Option<String>,
 }
 
-pub(super) async fn decode<R: DeserializeOwned>(reply: Response<Incoming>) -> Result<R, String> {
+pub(super) struct Reply {
+    status: StatusCode,
+    server: ServerStatus,
+    body: Bytes,
+}
+
+impl Reply {
+    /// Only application errors from a successful HTTP exchange can trigger
+    /// a command-specific lookup, such as inspecting an image.
+    pub fn daemon_error(&self) -> Option<&str> {
+        if self.status == StatusCode::OK && self.server.cc != 0 {
+            self.server.errmsg.as_deref()
+        } else {
+            None
+        }
+    }
+
+    pub fn decode<R: DeserializeOwned>(self) -> Result<R, String> {
+        self.server.check(self.status)?;
+        serde_json::from_slice(&self.body)
+            .map_err(|error| format!("invalid response fields: {error}"))
+    }
+}
+
+pub(super) async fn read(reply: Response<Incoming>) -> Result<Reply, String> {
     let status = reply.status();
     let body = Limited::new(reply.into_body(), RESPONSE_LIMIT)
         .collect()
@@ -35,8 +59,11 @@ pub(super) async fn decode<R: DeserializeOwned>(reply: Response<Incoming>) -> Re
         Err(_) if status != StatusCode::OK => return Err(format!("HTTP {status}")),
         Err(error) => return Err(format!("invalid JSON response: {error}")),
     };
-    server.check(status)?;
-    serde_json::from_slice(&body).map_err(|error| format!("invalid response fields: {error}"))
+    Ok(Reply {
+        status,
+        server,
+        body,
+    })
 }
 
 impl ServerStatus {

@@ -3,7 +3,7 @@ use std::fmt::Write;
 use serde_json::Value;
 
 use crate::cli::{CliError, Invocation};
-use crate::grpc;
+use crate::client::Client;
 
 pub(crate) struct Field {
     pub(crate) path: Vec<String>,
@@ -157,8 +157,10 @@ pub async fn run(command: &Invocation) -> Result<(), CliError> {
     let fields = format.map(fields).transpose().map_err(failed)?;
     let mut objects = Vec::new();
     let mut output = String::new();
+    let client = Client::new(&command.host, command.protocol);
     for name in &command.args {
-        let text = grpc::inspect_object(&command.host, name, fields.is_some(), timeout)
+        let text = client
+            .inspect_object(name, fields.is_some(), timeout)
             .await
             .map_err(failed)?;
         let value: Value = serde_json::from_str(&text)

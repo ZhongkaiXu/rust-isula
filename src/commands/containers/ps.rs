@@ -3,10 +3,7 @@ use std::fmt::Write;
 use chrono::{DateTime, Utc};
 
 use crate::cli::Invocation;
-use crate::grpc::{
-    self,
-    proto::{Container, ListRequest},
-};
+use crate::client::{Client, Container, ListRequest};
 
 const FIELDS: [&str; 14] = [
     "ID",
@@ -266,7 +263,9 @@ fn render(format: &Format, values: &[String; 14], widths: &[usize; 14]) -> Strin
 pub async fn run(command: &Invocation) -> Result<(), String> {
     let (request, quiet, no_trunc, format) = request(command)?;
     let all = request.all;
-    let mut containers = grpc::list_containers(request, &command.host).await?;
+    let mut containers = Client::new(&command.host, command.protocol)
+        .list_containers(request)
+        .await?;
     if all {
         containers.sort_by(|a, b| b.startat.cmp(&a.startat));
     }

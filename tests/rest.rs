@@ -1,5 +1,7 @@
 #[path = "common/rest.rs"]
 mod mock;
+#[path = "rest/queries.rs"]
+mod queries;
 
 use std::process::Command;
 use std::time::Duration;

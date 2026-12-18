@@ -41,6 +41,30 @@ async fn main() {
                 }
             }
         }
+        Ok(Action::Invoke(command)) if command.name == "ps" => {
+            if let Err(error) = containers::ps::run(&command).await {
+                eprintln!("risula ps: {error}");
+                process::exit(1);
+            }
+        }
+        Ok(Action::Invoke(command)) if command.name == "inspect" => {
+            if let Err(error) = containers::inspect::run(&command).await {
+                eprintln!("risula inspect: {}", error.message);
+                process::exit(error.exit_code);
+            }
+        }
+        Ok(Action::Invoke(command)) if command.name == "stats" => {
+            if let Err(error) = containers::stats::run(&command).await {
+                eprintln!("risula stats: {}", error.message);
+                process::exit(error.exit_code);
+            }
+        }
+        Ok(Action::Invoke(command)) if command.name == "port" => {
+            if let Err(error) = containers::port::run(&command).await {
+                eprintln!("risula port: {}", error.message);
+                process::exit(error.exit_code);
+            }
+        }
         // Commands below still call gRPC directly. Never silently switch transports.
         Ok(Action::Invoke(command)) if command.protocol == Protocol::Rest => {
             eprintln!("risula {}: {REST_UNSUPPORTED}", command.name);
@@ -85,12 +109,6 @@ async fn main() {
             if let Err(error) = volumes::list::run(&command).await {
                 eprintln!("risula volume ls: {error}");
                 process::exit(1);
-            }
-        }
-        Ok(Action::Invoke(command)) if command.name == "port" => {
-            if let Err(error) = containers::port::run(&command).await {
-                eprintln!("risula port: {}", error.message);
-                process::exit(error.exit_code);
             }
         }
         Ok(Action::Invoke(command)) if command.name == "update" => {
@@ -141,12 +159,6 @@ async fn main() {
                 }
             }
         }
-        Ok(Action::Invoke(command)) if command.name == "stats" => {
-            if let Err(error) = containers::stats::run(&command).await {
-                eprintln!("risula stats: {}", error.message);
-                process::exit(error.exit_code);
-            }
-        }
         Ok(Action::Invoke(command)) if command.name == "top" => {
             if let Err(error) = containers::top::run(&command).await {
                 eprintln!("risula top: {error}");
@@ -155,18 +167,6 @@ async fn main() {
         }
         Ok(Action::Invoke(command)) if command.name == "wait" => {
             if !containers::wait::run(&command).await {
-                process::exit(1);
-            }
-        }
-        Ok(Action::Invoke(command)) if command.name == "inspect" => {
-            if let Err(error) = containers::inspect::run(&command).await {
-                eprintln!("risula inspect: {}", error.message);
-                process::exit(error.exit_code);
-            }
-        }
-        Ok(Action::Invoke(command)) if command.name == "ps" => {
-            if let Err(error) = containers::ps::run(&command).await {
-                eprintln!("risula ps: {error}");
                 process::exit(1);
             }
         }

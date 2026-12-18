@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use serde_json::Value;
 
 use crate::cli::{CliError, Invocation};
-use crate::grpc;
+use crate::client::Client;
 
 fn failed(message: impl ToString) -> CliError {
     CliError {
@@ -124,7 +124,8 @@ pub async fn run(command: &Invocation) -> Result<(), CliError> {
     if command.args[0].is_empty() {
         return Err(failed("Missing container name in the request"));
     }
-    let json = grpc::port::inspect(&command.host, &command.args[0])
+    let json = Client::new(&command.host, command.protocol)
+        .inspect_for_port(&command.args[0])
         .await
         .map_err(failed)?;
     io::stdout()

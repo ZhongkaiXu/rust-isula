@@ -497,11 +497,7 @@ pub async fn inspect_object(
     if response.cc == 0 {
         return Ok(response.container_json);
     }
-    if !response.errmsg.contains("Inspect invalid name")
-        && !response
-            .errmsg
-            .contains("No such image or container or accelerator")
-    {
+    if !crate::client::container_not_found(&response.errmsg) {
         return Err(response.errmsg);
     }
     let response = images_proto::images_service_client::ImagesServiceClient::new(channel)
